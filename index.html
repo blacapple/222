@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+    <meta charset="UTF-8">
+    <title>劈尖干涉：凸起与凹陷的对比</title>
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #0a0a0a; }
+        #info { position: absolute; top: 10px; width: 100%; text-align: center; color: white; font-family: sans-serif; pointer-events: none; }
+    </style>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+</head>
+<body>
+    <div id="info">
+        <h3>劈尖干涉条纹图样（正上方俯视图）</h3>
+        <p>左侧：一个凸起 | 右侧：一个凹陷<br><b>规律：条纹总是向“厚度相同”的地方弯曲。</b></p>
+        <p style="color: yellow;">请按一下鼠标右键拖动（不要左键旋转），然后按 R 键可将视角复位至正上方。</p>
+    </div>
+    <script>
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 1000);
+        // 强制初始在正上方俯视，避免透视干扰
+        camera.position.set(0, 20, 0.01); 
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        document.body.appendChild(renderer.domElement);
+
+        const controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+
+        // 缺陷函数：左边(-4,0)有个包，右边(4,0)有个坑
+        function getDefectHeight(x, y) {
+            // 左侧凸起 (正高度)
+            let bumpDistSq = (x - (-4)) * (x - (-4)) + y * y;
+            let bump = 2.0 * Math.exp(-bumpDistSq / 2.0); 
+            
+            // 右侧凹陷 (负高度)
+            let pitDistSq = (x - 4) * (x - 4) + y * y;
+            let pit = -2.0 * Math.exp(-pitDistSq / 2.0);
+            
+            return bump + pit;
+        }
+
+        // 干涉条纹层 (Shader)
+        const shaderMat = new THREE.ShaderMaterial({
+            uniforms: {
+                wedgeSlope: { value: 0.1 }, // 从左到右逐渐变厚
+                wavelength: { value: 2.0 }  
+            },
+            vertexShader: `
+                varying vec2 vUv;
+                void main() {
+                    vUv = uv;
+                    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+                }
+            `,
+            fragmentShader: `
+                uniform float wedgeSlope;
+                uniform float wavelength;
+                varying vec2 vUv;
+                float getDefectHeight(float x, float y) {
+                    float bumpDistSq = (x - (-4.0)) * (x - (-4.0)) + y * y;
+                    float bump = 2.0 * exp(-bumpDistSq / 2.0); 
+                    float pitDistSq = (x - 4.0) * (x - 4.0) + y * y;
+                    float pit = -2.0 * exp(-pitDistSq / 2.0);
+                    return bump + pit;
+                }
+                void main() {
+                    float x = (vUv.x - 0.5) * 20.0;
+                    float y = (vUv.y - 0.5) * 20.0;
+                    
+                    // 基础厚度从左到右递增
+                    float baseThickness = (x + 10.0) * wedgeSlope;
+                    // 加上缺陷 (凸起厚度变小，凹陷厚度变大)
+                    float defect = getDefectHeight(x, y);
+                    float thickness = baseThickness - defect;
+                    
+                    // 计算干涉光强
+                    float phase = 2.0 * 3.1415926 * thickness / wavelength;
+                    float intensity = cos(phase) * cos(phase);
+                    
+                    // 颜色：稍微带一点紫红色，看起来更明显
+                    gl_FragColor = vec4(intensity * 0.8, intensity * 0.2, intensity * 0.8, 1.0); 
+                }
+            `
+        });
+        
+        const screenGeo = new THREE.PlaneGeometry(20, 20);
+        screenGeo.rotateX(-Math.PI / 2);
+        const interferencePlane = new THREE.Mesh(screenGeo, shaderMat);
+        scene.add(interferencePlane);
+
+        // 加上一个透明的网格辅助线，让你确认条纹有没有歪
+        const gridHelper = new THREE.GridHelper(20, 20, 0x444444, 0x222222);
+        gridHelper.position.y = 0.1;
+        scene.add(gridHelper);
+
+        // 按 R 键复位视角
+        window.addEventListener('keydown', (e) => {
+            if (e.key === 'r' || e.key === 'R') {
+                camera.position.set(0, 20, 0.01);
+                controls.target.set(0, 0, 0);
+            }
+        });
+
+        function animate() {
+            requestAnimationFrame(animate);
+            controls.update();
+            renderer.render(scene, camera);
+        }
+        animate();
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+    </script>
+</body>
+</html>
